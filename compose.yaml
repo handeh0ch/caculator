@@ -35,5 +35,17 @@ services:
       start_period: 30s
       retries: 24
 
+  demo:
+    image: nginx:1.30.8-alpine
+    profiles: [public-demo]
+    ports:
+      - "0.0.0.0:8443:80"
+    volumes:
+      - ./prototype.html:/usr/share/nginx/html/index.html:ro
+    networks: [demo]
+
 volumes:
   mysql_data:
+
+networks:
+  demo:

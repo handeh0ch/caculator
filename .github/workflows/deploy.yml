@@ -9,6 +9,10 @@ on:
         description: Deploy the verified revision to the VPS
         type: boolean
         default: false
+      public_demo:
+        description: Publish the static demo on HTTP port 8443
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,10 +32,10 @@ jobs:
           docker run --rm --volume "$GITHUB_WORKSPACE:/app:ro" --workdir /app php:8.4-cli \
             sh -ec 'find . -name "*.php" -type f -exec php -l {} +; php tests/calculator_test.php'
           node --check public/assets/app.js
-          docker compose config --quiet
+          docker compose --profile public-demo config --quiet
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref_name == github.event.repository.default_branch
+    if: github.event_name == 'workflow_dispatch' && (inputs.deploy || inputs.public_demo) && github.ref_name == github.event.repository.default_branch
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -50,6 +54,8 @@ jobs:
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_APP: ${{ inputs.deploy }}
+          PUBLIC_DEMO: ${{ inputs.public_demo }}
         run: |
           [[ "$DEPLOY_HOST" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]
           [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
@@ -108,18 +114,27 @@ jobs:
 
           mkdir "$work/source"
           git archive HEAD -- .dockerignore Dockerfile compose.yaml schema.sql bootstrap.php \
-            config public repositories services views | tar -xf - -C "$work/source"
+            config public repositories services views prototype.html | tar -xf - -C "$work/source"
           rsync --archive --delete-delay --delay-updates --chmod=D755,F644 \
             -e "ssh -F $work/ssh_config" "$work/source/" unit-deploy:unit-calculator/app/
 
-          ssh -F "$work/ssh_config" unit-deploy sh -s <<'REMOTE'
+          ssh -F "$work/ssh_config" unit-deploy sh -s -- "$DEPLOY_APP" "$PUBLIC_DEMO" <<'REMOTE'
           set -eu
           cd "$HOME/unit-calculator/app"
           export UNIT_BIND_IP=127.0.0.1
-          docker compose --env-file ../.env --project-name unit-calculator \
-              up -d --build --wait --wait-timeout 180
-          address=$(docker compose --env-file ../.env --project-name unit-calculator port web 80)
-          curl --fail --silent --show-error --retry 5 --retry-connrefused "http://$address/" >/dev/null
-          curl --fail --silent --show-error --retry 5 --retry-connrefused "http://$address/scenarios.php" >/dev/null
-          echo 'Calculator and scenarios pages are available'
+          compose() {
+              docker compose --env-file ../.env --project-name unit-calculator "$@"
+          }
+          if [ "$1" = true ]; then
+              compose up -d --build --wait --wait-timeout 180 web db
+              address=$(compose port web 80)
+              curl --fail --silent --show-error --retry 5 --retry-connrefused "http://$address/" >/dev/null
+              curl --fail --silent --show-error --retry 5 --retry-connrefused "http://$address/scenarios.php" >/dev/null
+              echo 'Calculator and scenarios pages are available'
+          fi
+          if [ "$2" = true ]; then
+              compose up -d --force-recreate --wait --wait-timeout 120 demo
+              curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:8443/ | cmp prototype.html -
+              echo 'Static demo is available on port 8443'
+          fi
           REMOTE
