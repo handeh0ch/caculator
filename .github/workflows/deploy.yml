@@ -1,0 +1,120 @@
+name: Verify and deploy Unit
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check PHP, JavaScript and Compose
+        env:
+          UNIT_DOCKER_DB_PASSWORD: ci-app-password
+          UNIT_DOCKER_ROOT_PASSWORD: ci-root-password
+        run: |
+          docker run --rm --volume "$GITHUB_WORKSPACE:/app:ro" --workdir /app php:8.4-cli \
+            sh -ec 'find . -name "*.php" -type f -exec php -l {} +; php tests/calculator_test.php'
+          node --check public/assets/app.js
+          docker compose config --quiet
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: unit-server
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Deploy through SSH
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          [[ "$DEPLOY_HOST" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$DEPLOY_USER" != root ]] || { echo 'Use a separate user with rootless Docker' >&2; exit 1; }
+          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
+          : "${DEPLOY_SSH_KEY:?Set DEPLOY_SSH_KEY in Actions secrets}"
+          : "${DEPLOY_KNOWN_HOSTS:?Set DEPLOY_KNOWN_HOSTS in Actions secrets}"
+
+          work=$(mktemp -d "$RUNNER_TEMP/unit-deploy.XXXXXXXX")
+          trap 'rm -f -- "$work/key" "$work/known_hosts" "$work/ssh_config"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$work/known_hosts"
+          chmod 600 "$work/key" "$work/known_hosts"
+          cat > "$work/ssh_config" <<EOF
+          Host unit-deploy
+            HostName $DEPLOY_HOST
+            Port $DEPLOY_PORT
+            User $DEPLOY_USER
+            IdentityFile $work/key
+            UserKnownHostsFile $work/known_hosts
+            StrictHostKeyChecking yes
+            IdentitiesOnly yes
+            BatchMode yes
+            ConnectTimeout 10
+          EOF
+
+          ssh -F "$work/ssh_config" unit-deploy sh -s <<'REMOTE'
+          set -eu
+          umask 077
+          root="$HOME/unit-calculator"
+          for tool in curl openssl rsync; do
+              command -v "$tool" >/dev/null || { echo "Missing server tool: $tool" >&2; exit 1; }
+          done
+          docker compose version
+          docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}' | grep -Fxq 'name=rootless' || {
+              echo 'The deployment user must use a rootless Docker context' >&2
+              exit 1
+          }
+          mkdir -p "$root/app"
+          if [ -L "$root/app" ] || { [ ! -f "$root/.actions-deployment" ] && [ -n "$(ls -A "$root/app")" ]; }; then
+              echo 'Deployment directory contains files outside this workflow' >&2
+              exit 1
+          fi
+          if [ ! -f "$root/.env" ]; then
+              if docker volume inspect unit-calculator_mysql_data >/dev/null 2>&1; then
+                  echo 'Restore the existing .env for the MySQL volume before deploying' >&2
+                  exit 1
+              fi
+              app_password=$(openssl rand -hex 32)
+              root_password=$(openssl rand -hex 32)
+              printf 'UNIT_DOCKER_DB_PASSWORD=%s\nUNIT_DOCKER_ROOT_PASSWORD=%s\n' \
+                  "$app_password" "$root_password" > "$root/.env"
+          fi
+          touch "$root/.actions-deployment"
+          REMOTE
+
+          mkdir "$work/source"
+          git archive HEAD -- .dockerignore Dockerfile compose.yaml schema.sql bootstrap.php \
+            config public repositories services views | tar -xf - -C "$work/source"
+          rsync --archive --delete-delay --delay-updates --chmod=D755,F644 \
+            -e "ssh -F $work/ssh_config" "$work/source/" unit-deploy:unit-calculator/app/
+
+          ssh -F "$work/ssh_config" unit-deploy sh -s <<'REMOTE'
+          set -eu
+          cd "$HOME/unit-calculator/app"
+          export UNIT_BIND_IP=127.0.0.1
+          docker compose --env-file ../.env --project-name unit-calculator \
+              up -d --build --wait --wait-timeout 180
+          address=$(docker compose --env-file ../.env --project-name unit-calculator port web 80)
+          curl --fail --silent --show-error --retry 5 --retry-connrefused "http://$address/" >/dev/null
+          curl --fail --silent --show-error --retry 5 --retry-connrefused "http://$address/scenarios.php" >/dev/null
+          echo 'Calculator and scenarios pages are available'
+          REMOTE
