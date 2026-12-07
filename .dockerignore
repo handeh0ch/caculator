@@ -1,0 +1,12 @@
+**
+!bootstrap.php
+!config/
+!config/**
+!public/
+!public/**
+!repositories/
+!repositories/**
+!services/
+!services/**
+!views/
+!views/**
