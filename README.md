@@ -27,7 +27,7 @@ docker compose ps
 
 ## Деплой через GitHub Actions
 
-[Workflow](.github/workflows/deploy.yml) запускает проверки при push в `master`. Для выкладки откройте **Actions → Verify and deploy Unit → Run workflow** и выберите ветку по умолчанию. Деплой запускается после успешных проверок.
+[Workflow](.github/workflows/deploy.yml) запускает проверки при push в `master`. Для выкладки откройте **Actions → Verify and deploy Unit → Run workflow**, выберите ветку по умолчанию и включите **Deploy the verified revision to the VPS**. Ручной запуск с выключенным флажком выполняет только проверки.
 
 На Linux-сервере нужны отдельный пользователь с rootless Docker и Compose v2, а также `rsync`, `curl` и `openssl`. Добавьте публичный ключ в `authorized_keys` этого пользователя. В секретах GitHub Actions задайте:
 
