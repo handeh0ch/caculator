@@ -1,0 +1,24 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+
+# Local editor settings
+.idea/
+.vscode/
+*.iml
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and temporary files
+/tmp/
+*.log
+*.pid
+*.tmp
+*.bak
+*.swp
+*.swo
+*~
