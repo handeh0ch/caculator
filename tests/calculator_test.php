@@ -70,6 +70,7 @@ expect(parseScenarioName(str_repeat('я', 100)), str_repeat('я', 100), '100 Uni
 expect(parseScenarioName(str_repeat('я', 101)), null, '101 Unicode characters rejected');
 expect(parseScenarioName(" \u{00a0} "), null, 'blank scenario name');
 expect(parseScenarioName("\xff"), null, 'invalid UTF-8 rejected');
+expect(parseScenarioName("Name\0suffix"), null, 'NUL in a PostgreSQL text value is rejected');
 [$values, $errors] = validateInputs(['price' => '0', 'cost' => '100,05', 'cac' => '0', 'fixed' => '0', 'sales' => '503']);
 expect($errors, [], 'valid form');
 expect($values, ['price' => 0, 'cost' => 10005, 'cac' => 0, 'fixed' => 0, 'sales' => 503], 'validated fields');

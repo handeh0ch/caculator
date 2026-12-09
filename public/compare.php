@@ -11,6 +11,10 @@ if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
     pageError('Метод недоступен', 'Откройте сравнение по ссылке.', 405);
 }
+requireAccess();
+if (session_status() === PHP_SESSION_ACTIVE) {
+    closeSession();
+}
 
 try {
     $repository = new ScenarioRepository(database());

@@ -43,7 +43,7 @@ function moneyDecimal(int $kopecks): string
 function parseScenarioName(mixed $raw): ?string
 {
     $name = is_string($raw) ? preg_replace('/\A\s+|\s+\z/u', '', $raw) : null;
-    return $name !== null && preg_match('/\A.{1,100}\z/us', $name) ? $name : null;
+    return $name !== null && preg_match('/\A[^\x00]{1,100}\z/u', $name) ? $name : null;
 }
 
 /** @return array{array<string, int>, array<string, string>} */

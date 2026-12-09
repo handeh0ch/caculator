@@ -12,6 +12,7 @@ if (!in_array($method, ['GET', 'HEAD', 'POST'], true)) {
     header('Allow: GET, HEAD, POST');
     pageError('Метод недоступен', 'Откройте список сценариев по ссылке.', 405);
 }
+requireAccess();
 
 startSession();
 if ($method === 'POST') {
@@ -54,7 +55,7 @@ if ($method === 'POST') {
             $_SESSION['scenario_status'] = $targetId === null ? 'Сценарий сохранён.' : 'Изменения сохранены.';
             redirect('scenarios.php');
         } catch (RuntimeException $exception) {
-            $saveError = 'Не удалось сохранить сценарий. Проверьте подключение к MySQL и повторите попытку.';
+            $saveError = 'Не удалось сохранить сценарий. Проверьте подключение к PostgreSQL и повторите попытку.';
         }
     }
 
@@ -73,7 +74,7 @@ if ($confirm && $id === null) {
     scenarioNotFound();
 }
 $token = $confirm ? csrfToken() : null;
-session_write_close();
+closeSession();
 
 try {
     $repository = new ScenarioRepository(database());

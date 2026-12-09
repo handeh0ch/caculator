@@ -12,6 +12,7 @@ if (!in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
     header('Allow: GET, HEAD');
     pageError('Метод недоступен', 'Откройте калькулятор по ссылке.', 405);
 }
+requireAccess();
 
 $id = null;
 if (array_key_exists('id', $_GET)) {
@@ -30,7 +31,7 @@ if ($retry !== null && $retry['id'] === $id) {
 } else {
     $retry = null;
 }
-session_write_close();
+closeSession();
 
 $scenario = null;
 if ($id !== null && $retry === null) {

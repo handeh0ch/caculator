@@ -23,11 +23,13 @@
             </span>
             Unit
         </a>
+        <?php if (($page ?? null) !== 'login.php'): ?>
         <nav class="nav" aria-label="Разделы">
             <?php foreach (['index.php' => 'Калькулятор', 'scenarios.php' => 'Сценарии', 'compare.php' => 'Сравнение'] as $url => $label): ?>
                 <a href="<?= $url ?>"<?= ($page ?? null) === $url ? ' aria-current="page"' : '' ?>><?= $label ?></a>
             <?php endforeach; ?>
         </nav>
+        <?php endif; ?>
         <span class="period">Модель на месяц</span>
     </div>
 </header>

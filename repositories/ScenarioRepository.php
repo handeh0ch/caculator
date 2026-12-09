@@ -31,7 +31,8 @@ final class ScenarioRepository
                 (name, average_check, unit_cost, cac, fixed_costs, sales_count) VALUES (?, ?, ?, ?, ?, ?)');
         } else {
             $statement = $this->pdo->prepare('UPDATE scenarios
-                SET name = ?, average_check = ?, unit_cost = ?, cac = ?, fixed_costs = ?, sales_count = ?
+                SET name = ?, average_check = ?, unit_cost = ?, cac = ?, fixed_costs = ?, sales_count = ?,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?');
             $parameters[] = $id;
         }
